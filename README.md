@@ -64,19 +64,19 @@ speaks up only when that command really does pass the flag.
 
 ### Options
 
-| Option           | Default       |                                                                                                                                                                                                                                |
-| ---------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `mode`           | `filter`      | `filter` (default) puts `trunk-dynamic-ci-filter` on PATH for your pipe; `step` decides about one individual step.                                                                                                             |
-| `token-env`      | `TRUNK_TOKEN` | Name of the environment variable holding your Trunk organization API token. Expose it to the step (`secrets:`, or your agent's environment) and name it here — never put the token in plugin configuration or an `env:` value. |
-| `only-keys`      | unset         | Comma-separated step keys to consider. Every other step runs untouched. Works in both modes.                                                                                                                                   |
-| `exclude-keys`   | unset         | Comma-separated step keys to never skip. Trunk still runs them; it just never decides about them. Applied after `only-keys`, so a key in both is excluded.                                                                     |
-| `debug`          | `false`       | Print the requested step keys, the request body and the plan to the build log, in collapsed groups. All of it goes to stderr, so it is safe in filter mode.                                                                    |
-| `ignore-signals` | unset         | Comma-separated signal identifiers to exclude from the recommendation.                                                                                                                                                         |
-| `commit-sha`     | unset         | The commit to report instead of `BUILDKITE_COMMIT`, such as the pull request's head when your checkout builds a merge commit.                                                                                                  |
-| `commit-sha-env` | unset         | Name of the environment variable holding that commit, read when the job runs. Use it when the pipeline is not generated per build. `commit-sha` wins when both are set.                                                        |
-| `base-sha`       | unset         | The commit to diff against instead of the merge base with the pull request's base branch. Compared to the checked-out commit directly.                                                                                         |
-| `base-sha-env`   | unset         | Name of the environment variable holding that commit, read when the job runs. `base-sha` wins when both are set.                                                                                                               |
-| `impacts`        | unset         | How much of the codebase the change affects, one entry per measure: `source`, `count` and `all`. See [Impact reach](#impact-reach).                                                                                            |
+| Option           | Default       |                                                                                                                                                                                                                                                          |
+| ---------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mode`           | `filter`      | `filter` (default) puts `trunk-dynamic-ci-filter` on PATH for your pipe; `step` decides about one individual step.                                                                                                                                       |
+| `token-env`      | `TRUNK_TOKEN` | Name of the environment variable holding your Trunk organization API token. Expose it to the step (`secrets:`, or your agent's environment) and name it here — never put the token in plugin configuration or an `env:` value.                           |
+| `only-keys`      | unset         | Comma-separated step keys to consider. Every other step runs untouched. Works in both modes. To set it per build, export `BUILDKITE_PLUGIN_DYNAMIC_CI_ONLY_KEYS`; see [If your pipeline already selects steps](#if-your-pipeline-already-selects-steps). |
+| `exclude-keys`   | unset         | Comma-separated step keys to never skip. Trunk still runs them; it just never decides about them. Applied after `only-keys`, so a key in both is excluded.                                                                                               |
+| `debug`          | `false`       | Print the requested step keys, the request body and the plan to the build log, in collapsed groups. All of it goes to stderr, so it is safe in filter mode.                                                                                              |
+| `ignore-signals` | unset         | Comma-separated signal identifiers to exclude from the recommendation.                                                                                                                                                                                   |
+| `commit-sha`     | unset         | The commit to report instead of `BUILDKITE_COMMIT`, such as the pull request's head when your checkout builds a merge commit.                                                                                                                            |
+| `commit-sha-env` | unset         | Name of the environment variable holding that commit, read when the job runs. Use it when the pipeline is not generated per build. `commit-sha` wins when both are set.                                                                                  |
+| `base-sha`       | unset         | The commit to diff against instead of the merge base with the pull request's base branch. Compared to the checked-out commit directly.                                                                                                                   |
+| `base-sha-env`   | unset         | Name of the environment variable holding that commit, read when the job runs. `base-sha` wins when both are set.                                                                                                                                         |
+| `impacts`        | unset         | How much of the codebase the change affects, one entry per measure: `source`, `count` and `all`. See [Impact reach](#impact-reach).                                                                                                                      |
 
 **The token must reach the step without passing through the pipeline
 definition.** Two things are interpolated into the uploaded pipeline at upload
@@ -141,6 +141,35 @@ For a standing policy rather than pipeline configuration, set the job to **Never
 skip** on the repository's Dynamic CI configuration in the Trunk web app. Same
 effect, kept with the rest of your Dynamic CI settings rather than in your
 pipeline, and it survives someone editing the YAML.
+
+## If your pipeline already selects steps
+
+The plugin asks about every keyed step in the pipeline you pipe through it. If some
+of those steps skip on their own conditions, Trunk recommends skipping steps your
+pipeline skips anyway, and counts those skips as its savings. So ask only about the
+steps your own selection keeps:
+
+- **Steps your pipeline generator leaves out** are never asked about. Put the filter
+  after your selection, on the pipeline you are about to upload.
+- **Steps that stay in the pipeline but skip on their own**, with `if_changed:`,
+  `if:` or `skip:`, are still asked about:
+  - If the condition is about paths, such as `if_changed:`, move it into Trunk as a
+    [path filter](https://docs.trunk.io/dynamic-ci/configuration/path-filters). A step
+    the change doesn't touch then gets a rule skip, which is never counted as
+    savings.
+  - Otherwise, pass only the steps your conditions keep as `only-keys`. When the list
+    is worked out during the build, export it in the upload step's command before
+    the filter runs:
+
+    ```bash
+    export BUILDKITE_PLUGIN_DYNAMIC_CI_ONLY_KEYS="unit-tests,integration-tests"
+    cat .buildkite/pipeline.yml \
+      | trunk-dynamic-ci-filter \
+      | buildkite-agent pipeline upload
+    ```
+
+    An empty `only-keys` means every keyed step. When your selection keeps nothing,
+    skip the filter and upload the pipeline as it is.
 
 ## Trialling it on one step
 
