@@ -26,7 +26,7 @@
   "packageManager": "pnpm@10.23.0",
   "pnpm": {
     "overrides": {
-      "minimatch": "11.0.1"
+      "minimatch": "11.0.10"
     }
   }
 }
