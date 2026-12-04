@@ -15,7 +15,9 @@ export interface paths {
         put?: never;
         /**
          * Generate a CI skip plan
-         * @description Returns a per-job verdict for one workflow run: which jobs the change makes it safe to skip, and the evidence behind each decision. Normally called once per run by the [`trunk-io/dynamic-ci`](https://github.com/trunk-io/dynamic-ci) action, which maps the verdicts onto job outputs.
+         * @description Requires the **Generate Dynamic CI plans** permission.
+         *
+         *     Returns a per-job verdict for one workflow run: which jobs the change makes it safe to skip, and the evidence behind each decision. Normally called once per run by the [`trunk-io/dynamic-ci`](https://github.com/trunk-io/dynamic-ci) action, which maps the verdicts onto job outputs.
          *
          *     **Fail open.** A job absent from `jobs` must be run — that is the contract, not an error. Treat any non-200 the same way.
          *
@@ -39,7 +41,9 @@ export interface paths {
         put?: never;
         /**
          * Generate a CI skip plan for a Buildkite pipeline
-         * @description As [`dynamicCi.generatePlan`](#tag/dynamicCi/operation/dynamicCi.generatePlan), for a Buildkite pipeline. Identical request and response but for the workflow identity: Buildkite has no workflow file, so the pipeline is named by the organization and pipeline slugs its agent exports, and `jobKeys` are step `key:` values.
+         * @description Requires the **Generate Dynamic CI plans** permission.
+         *
+         *     As [`dynamicCi.generatePlan`](#tag/dynamicCi/operation/dynamicCi.generatePlan), for a Buildkite pipeline. Identical request and response but for the workflow identity: Buildkite has no workflow file, so the pipeline is named by the organization and pipeline slugs its agent exports, and `jobKeys` are step `key:` values.
          *
          *     **Fail open.** A job absent from `jobs` must be run — that is the contract, not an error. Treat any non-200 the same way.
          *
@@ -76,8 +80,8 @@ export interface components {
              */
             prNumber: number | null;
             /**
-             * @description `BUILDKITE_BUILD_ID`, recorded so the plan can later be scored against the build's outcome.
-             * @example 01a0a151-99d4-4097-8806-a837f0830d9d
+             * @description `BUILDKITE_BUILD_NUMBER`, recorded so the plan can later be scored against the build's outcome. Not `BUILDKITE_BUILD_ID`: a build Trunk started before queue is matched by its number.
+             * @example 4821
              */
             runId: string;
             /**
@@ -86,7 +90,7 @@ export interface components {
              */
             runAttempt: number;
             /**
-             * @description `BUILDKITE_BUILD_CREATOR`.
+             * @description `BUILDKITE_BUILD_CREATOR`, the Buildkite user's display name, recorded with the plan. A display name is not a login and is not expected to match the learning-mode allow list, so for a build with a `prNumber` the list is matched against the pull request's author; a build with no `prNumber` cannot match the list.
              * @example octocat
              */
             triggeringActor?: string;
@@ -144,6 +148,12 @@ export interface components {
             matrixBlocks?: {
                 [key: string]: unknown;
             };
+            /**
+             * Format: uuid
+             * @description Set by Trunk's Run Before Queue on a build it created (`TRUNK_RBQ_DISPATCH_ID`). Send it unchanged when the variable is present.
+             * @example 3f9d2c1e-7a4b-4e8f-9c2d-5b6a7e8f9a0b
+             */
+            rbqDispatchId?: string;
         };
         ChangedFile: {
             /** @example src/cache.ts */
@@ -278,6 +288,31 @@ export interface components {
              */
             workflowFileSha?: string;
             /**
+             * @description `GITHUB_JOB`: the key of the job this request is sent from, in the workflow file that defines it.
+             * @example dynamic-ci
+             */
+            filterJobKey?: string;
+            /**
+             * @description `job.workflow_ref`: the workflow file that defines the job this request is sent from. Inside a reusable workflow it names the called file, where `workflowPath` names the calling one. Omit it when GitHub leaves it empty.
+             * @example octo-org/octo-repo/.github/workflows/reusable-tests.yaml@refs/heads/main
+             */
+            jobWorkflowRef?: string;
+            /**
+             * @description `job.workflow_sha`: the commit that workflow file was read from. Omit it when GitHub leaves it empty.
+             * @example 9fd89fd49ccc84094552b62860aa14089c88c4a4
+             */
+            jobWorkflowSha?: string;
+            /**
+             * @description `job.check_run_id`: the check run of the job this request is sent from. Inside a reusable workflow it tells apart the jobs that call one file. Omit it when GitHub leaves it empty.
+             * @example 135132011429
+             */
+            checkRunId?: number;
+            /**
+             * @description The name GitHub gave the check run `checkRunId` names (`<calling job> / <job>` inside a reusable workflow). Inside a reusable workflow called from several jobs it tells them apart. Omit it when the check run could not be read.
+             * @example Lint Suite / dynamic-ci
+             */
+            checkRunName?: string;
+            /**
              * @description For matrix jobs whose rows a planner job builds at run time (`fromJSON`): each job's rows array, by job key, as the exact JSON text the planner emitted. Send the text unchanged; Trunk returns the rows it keeps in the same text. A job is pruned per variation only when its rows are sent and they are its whole matrix. Send at most 64 jobs, 64 KiB and 256 rows per job, and 256 KiB in all; a job over its limits is decided as a whole.
              * @example {
              *       "tests": "[{\"suite\":\"api\",\"shard\":1},{\"suite\":\"web\",\"shard\":1}]"
@@ -334,10 +369,10 @@ export interface components {
              */
             all: boolean;
         };
-        /** @description Why this plan has the shape it does. **Absent unless every job runs for a reason `jobs` cannot express**: a not-yet-enabled organization or repository, a CI job experiment branch (`trunk-runners/experiments/`), an engine outage, or a workflow Trunk has not enumerated — all indistinguishable otherwise, and all arriving as an empty `jobs` when you request a whole workflow. `REPO_IN_SHADOW_MODE` is the exception: the plan is fully populated and each `summary` is the recommendation the job would have received, but nothing is allowed to skip. */
+        /** @description Why this plan has the shape it does. **Absent unless every job runs for a reason `jobs` cannot express**: a not-yet-enabled organization or repository, a CI job experiment branch (`trunk-runners/experiments/`), an engine outage, or a workflow Trunk has not enumerated — all indistinguishable otherwise, and all arriving as an empty `jobs` when you request a whole workflow. `REPO_IN_SHADOW_MODE`, `BILLING_PAUSED`, `MERGE_QUEUE_REQUIRED`, `BUILDKITE_API_KEY_REQUIRED` and `PR_GATED` are the exceptions, with a fully populated plan: in shadow mode and under `BILLING_PAUSED`, `MERGE_QUEUE_REQUIRED` or `BUILDKITE_API_KEY_REQUIRED` each `summary` is the recommendation the job would have received, but nothing is allowed to skip; under `PR_GATED` every job is skipped until the pull request is released, unless Save and Rerun forced it. */
         PlanNotice: {
             /**
-             * @description A stable identifier for the condition, safe to branch on. Today: `ORG_NOT_ENABLED`, `REPO_NOT_ENABLED`, `REPO_IN_SHADOW_MODE`, `ENGINE_UNAVAILABLE`, `WORKFLOW_NOT_RECOGNIZED`, `EXPERIMENT_BRANCH` (a Trunk Runners experiment branch, where every job runs). `MERGE_QUEUE_BRANCH` is retired and no longer sent — merge-queue runs now carry real per-job verdicts. **An open set** — fall back to `message` for a code you do not recognize.
+             * @description A stable identifier for the condition, safe to branch on. Today: `ORG_NOT_ENABLED`, `REPO_NOT_ENABLED`, `REPO_IN_SHADOW_MODE`, `ENGINE_UNAVAILABLE`, `WORKFLOW_NOT_RECOGNIZED`, `EXPERIMENT_BRANCH` (a Trunk Runners experiment branch, where every job runs), `PR_GATED` (a gating signal holds the pull request, so every job is skipped but one forced by Save and Rerun), `BILLING_PAUSED` (Enforced mode is paused for the organization until an admin fixes its billing; the plan is served as in shadow mode), `MERGE_QUEUE_REQUIRED` (Enforced mode is paused because Trunk found no merge queue it can use on the repository's default branch; the plan is served as in shadow mode), `BUILDKITE_API_KEY_REQUIRED` (Enforced mode is paused on a Buildkite pipeline because Trunk has no working Buildkite API key for its Buildkite organization, so it cannot see which jobs were skipped; the plan is served as in shadow mode). `MERGE_QUEUE_BRANCH` is retired and no longer sent — merge-queue runs now carry real per-job verdicts. **An open set** — fall back to `message` for a code you do not recognize.
              * @example ORG_NOT_ENABLED
              */
             code: string;
