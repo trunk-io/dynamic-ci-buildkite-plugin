@@ -350,7 +350,7 @@ main() {
     local token_env="${TRUNK_DCI_TOKEN_ENV:-TRUNK_TOKEN}" token
     token="$(dci_env "${token_env}")"
     if [[ -z ${token} ]]; then
-        log "no Trunk API token in \$${token_env} — set it, or point token-env at the variable holding it"
+        log "no Trunk API key in \$${token_env} — set it to a key with the Generate Dynamic CI plans permission (https://app.trunk.io/settings/developer/api-tokens), or point token-env at the variable holding it"
         return 1
     fi
 

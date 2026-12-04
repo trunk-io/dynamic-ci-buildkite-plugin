@@ -23,9 +23,11 @@ configuration:
       default: filter
     token-env:
       description:
-        Name of the environment variable holding your Trunk organization API
-        token. Never put the token itself in plugin configuration — configuration
-        is interpolated into the uploaded pipeline and shown in the Buildkite UI.
+        Name of the environment variable holding a Trunk API key with the
+        Generate Dynamic CI plans permission, created at
+        https://app.trunk.io/settings/developer/api-tokens. Never put the token
+        itself in plugin configuration — configuration is interpolated into the
+        uploaded pipeline and shown in the Buildkite UI.
       type: string
       default: TRUNK_TOKEN
     only-keys:
