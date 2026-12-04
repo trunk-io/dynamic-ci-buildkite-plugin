@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
-import { parsePlanRequest } from "./support/contract";
+import { annotatingAgent } from "./support/agent";
+import { type CiPlan, parsePlanRequest } from "./support/contract";
 import { PLUGIN_ROOT, vendoredJqPath } from "./support/jq";
 import {
   AGENT_ENV,
@@ -113,6 +114,74 @@ describe("step mode", () => {
       expect(result.stderr).toContain("not enabled for this organization");
       // An empty plan means no verdict for this step, so it runs.
       expect(result.ranCommand).toBe(true);
+    });
+  });
+
+  describe("the PR_GATED annotation", () => {
+    const GATED_PLAN: CiPlan = {
+      jobs: [{ jobKey: "unit", run: false, summary: "held", signals: [] }],
+      notice: {
+        code: "PR_GATED",
+        message: "Jobs are skipped: the Draft PR gate holds this pull request.",
+      },
+    };
+
+    const hookWith = async (plan: CiPlan, path: string) => {
+      let result: HookResult | undefined;
+      await withPlanServer(plan, {}, async (address) => {
+        result = await runHook({
+          ...STEP_ENV,
+          TRUNK_PUBLIC_API_ADDRESS: address,
+          PATH: path,
+        });
+      });
+      if (result === undefined) {
+        throw new Error("the hook did not run");
+      }
+      return result;
+    };
+
+    it("annotates the build and skips the step's work", async () => {
+      const agent = annotatingAgent();
+
+      const result = await hookWith(GATED_PLAN, agent.path);
+
+      expect(result.status).toBe(0);
+      expect(result.ranCommand).toBe(false);
+      expect(agent.calls().map((call) => call.args)).toEqual([
+        [
+          "annotate",
+          "--style",
+          "warning",
+          "--context",
+          "trunk-dynamic-ci-pr-gated",
+        ],
+      ]);
+      expect(agent.calls()[0]?.stdin).toContain("the Draft PR gate holds");
+    });
+
+    // The hook runs under `set -e`, so this is where a failing agent call
+    // would stop the step.
+    it("skips the step's work when the annotation cannot be added", async () => {
+      const agent = annotatingAgent(1);
+
+      const result = await hookWith(GATED_PLAN, agent.path);
+
+      expect(result.status).toBe(0);
+      expect(result.ranCommand).toBe(false);
+      expect(result.stderr).toContain("could not add this notice");
+    });
+
+    it("runs the step's work when removing the annotation fails", async () => {
+      const agent = annotatingAgent(1);
+
+      const result = await hookWith(planFor(true), agent.path);
+
+      expect(result.status).toBe(0);
+      expect(result.ranCommand).toBe(true);
+      expect(agent.calls().map((call) => call.args)).toEqual([
+        ["annotation", "remove", "--context", "trunk-dynamic-ci-pr-gated"],
+      ]);
     });
   });
 

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import { type CiPlan, parsePlanRequest } from "./support/contract";
-import { fakeAgentPath } from "./support/agent";
+import { annotatingAgent, fakeAgentPath } from "./support/agent";
 import { runFilter } from "./support/filter";
 import { PLUGIN_ROOT } from "./support/jq";
 import {
@@ -91,6 +91,140 @@ describe("filter mode", () => {
       });
 
       expect(stderr).toContain("turned off for this repository");
+    });
+  });
+
+  describe("the PR_GATED annotation", () => {
+    const GATED_PLAN: CiPlan = {
+      jobs: [
+        { jobKey: "unit", run: false, summary: "held by a gate", signals: [] },
+        { jobKey: "e2e", run: false, summary: "held by a gate", signals: [] },
+      ],
+      notice: {
+        code: "PR_GATED",
+        message:
+          "Jobs are skipped: the Draft PR gate holds this pull request until it is ready for review.",
+      },
+    };
+    const GATED_PIPELINE = {
+      steps: [
+        {
+          key: "unit",
+          label: "Unit",
+          command: "make test",
+          skip: "Trunk Dynamic CI: held by a gate",
+        },
+        {
+          key: "e2e",
+          label: "E2E",
+          command: "make e2e",
+          skip: "Trunk Dynamic CI: held by a gate",
+        },
+        { key: "downstream", label: "Trigger", trigger: "core" },
+      ],
+    };
+    const ANNOTATE = [
+      "annotate",
+      "--style",
+      "warning",
+      "--context",
+      "trunk-dynamic-ci-pr-gated",
+    ];
+    const REMOVE = [
+      "annotation",
+      "remove",
+      "--context",
+      "trunk-dynamic-ci-pr-gated",
+    ];
+
+    const filterWith = async (plan: CiPlan, path: string) => {
+      let result = { stdout: "", stderr: "" };
+      await withPlanServer(plan, {}, async (address) => {
+        result = await runFilter(JSON.stringify(PIPELINE), {
+          TRUNK_PUBLIC_API_ADDRESS: address,
+          PATH: path,
+        });
+      });
+      return result;
+    };
+
+    it("annotates the build and still logs the notice and applies the plan", async () => {
+      const agent = annotatingAgent();
+
+      const { stdout, stderr } = await filterWith(GATED_PLAN, agent.path);
+
+      expect(agent.calls()).toEqual([
+        {
+          args: ANNOTATE,
+          stdin:
+            "<p><strong>Trunk Dynamic CI</strong></p>\n<p>Jobs are skipped: the Draft PR gate holds this pull request until it is ready for review.</p>\n",
+        },
+      ]);
+      expect(stderr).toContain("--- :trunk: Jobs are skipped");
+      expect(JSON.parse(stdout)).toEqual(GATED_PIPELINE);
+    });
+
+    it("removes it when a later plan in the same build is not gated", async () => {
+      const agent = annotatingAgent();
+
+      await filterWith(GATED_PLAN, agent.path);
+      await filterWith(PLAN, agent.path);
+
+      expect(agent.calls().map((call) => call.args)).toEqual([
+        ANNOTATE,
+        REMOVE,
+      ]);
+    });
+
+    it("only removes it for another notice, which keeps its log line", async () => {
+      const agent = annotatingAgent();
+      const plan: CiPlan = {
+        jobs: [],
+        notice: {
+          code: "REPO_NOT_ENABLED",
+          message:
+            "Every job will run: Dynamic CI is turned off for this repository.",
+        },
+      };
+
+      const { stdout, stderr } = await filterWith(plan, agent.path);
+
+      expect(agent.calls().map((call) => call.args)).toEqual([REMOVE]);
+      expect(stderr).toContain(
+        "--- :trunk: Every job will run: Dynamic CI is turned off for this repository.",
+      );
+      expect(JSON.parse(stdout)).toEqual(PIPELINE);
+    });
+
+    it("applies the plan when the annotation cannot be added", async () => {
+      const agent = annotatingAgent(1);
+
+      const { stdout, stderr } = await filterWith(GATED_PLAN, agent.path);
+
+      expect(agent.calls()).toHaveLength(1);
+      expect(stderr).toContain("could not add this notice");
+      expect(JSON.parse(stdout)).toEqual(GATED_PIPELINE);
+    });
+
+    it("applies the plan, saying nothing, when the remove fails", async () => {
+      const agent = annotatingAgent(1);
+
+      const { stdout, stderr } = await filterWith(PLAN, agent.path);
+
+      expect(agent.calls().map((call) => call.args)).toEqual([REMOVE]);
+      expect(stderr).not.toContain("annotation");
+      expect(JSON.parse(stdout)).toEqual({
+        steps: [
+          {
+            key: "unit",
+            label: "Unit",
+            command: "make test",
+            skip: "Trunk Dynamic CI: passed 40/40",
+          },
+          { key: "e2e", label: "E2E", command: "make e2e" },
+          { key: "downstream", label: "Trigger", trigger: "core" },
+        ],
+      });
     });
   });
 
