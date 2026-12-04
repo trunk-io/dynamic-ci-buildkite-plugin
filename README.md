@@ -326,6 +326,19 @@ naming every step it marked:
 The reasons there are the full ones, not the 70-character versions Buildkite
 shows on the step.
 
+## When a gate holds a pull request
+
+When one of Trunk's gating signals (such as the Draft PR gate) holds the pull
+request, the plan skips every job and the plugin adds a **warning annotation**
+to the build saying why and what releases it, as well as the line in the log.
+Every other notice from Trunk goes to the log only.
+
+The annotation has the context `trunk-dynamic-ci-pr-gated`, so a retried step
+replaces it rather than adding a second one, and a later plan in the same build
+that is not gated removes it. Releasing the gate starts a new build, which gets
+no annotation. If the agent cannot add the annotation, the plugin says so in
+the log; either way the build goes on with the same plan.
+
 ## It installs nothing
 
 The plugin ships the one tool it needs. `vendor/` holds verified static
