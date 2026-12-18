@@ -81,7 +81,7 @@ steps:
       - smoke-verdict
     allow_dependency_failure: true
     secrets:
-      - TRUNK_STAGING_ORG_API_TOKEN
+      - TRUNK_STAGING_V2_TEST_UPLOAD_TOKEN
     env:
       TRUNK_PUBLIC_API_ADDRESS: https://api.trunk-staging.io
       TRUNK_ORG_URL_SLUG: trunk-staging-org
@@ -91,5 +91,4 @@ steps:
       TRUNK_TEST_COLLECTION_ID: FSf4Dg2D
     commands:
       - buildkite-agent artifact download "smoke-out/junit-*.xml" .
-      - curl -fL --retry 3 "https://github.com/trunk-io/analytics-cli/releases/latest/download/trunk-analytics-cli-x86_64-unknown-linux.tar.gz" | tar -xz && chmod +x trunk-analytics-cli
-      - ./trunk-analytics-cli upload --junit-paths "smoke-out/junit-*.xml" --org-url-slug "$$TRUNK_ORG_URL_SLUG" --token "$$TRUNK_STAGING_ORG_API_TOKEN" --test-collection-id "$$TRUNK_TEST_COLLECTION_ID"
+      - .buildkite/steps/upload-test-results.sh "smoke-out/junit-*.xml"
