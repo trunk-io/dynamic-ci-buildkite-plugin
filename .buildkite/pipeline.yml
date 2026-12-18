@@ -45,7 +45,7 @@ steps:
     depends_on: tests
     allow_dependency_failure: true
     secrets:
-      - TRUNK_STAGING_ORG_API_TOKEN
+      - TRUNK_STAGING_V2_TEST_UPLOAD_TOKEN
     env:
       # The smoke assertions have their own collection, in smoke/sample.yml:
       # a unit test flaking and a smoke assertion flaking are different things
@@ -53,8 +53,7 @@ steps:
       TRUNK_TEST_COLLECTION_ID: QgnAERiY
     commands:
       - buildkite-agent artifact download junit.xml .
-      - curl -fL --retry 3 "https://github.com/trunk-io/analytics-cli/releases/latest/download/trunk-analytics-cli-x86_64-unknown-linux.tar.gz" | tar -xz && chmod +x trunk-analytics-cli
-      - ./trunk-analytics-cli upload --junit-paths "junit.xml" --org-url-slug "$$TRUNK_ORG_URL_SLUG" --token "$$TRUNK_STAGING_ORG_API_TOKEN" --test-collection-id "$$TRUNK_TEST_COLLECTION_ID"
+      - .buildkite/steps/upload-test-results.sh "junit.xml"
 
   - label: ":buildkite: plugin lint"
     key: plugin-lint
